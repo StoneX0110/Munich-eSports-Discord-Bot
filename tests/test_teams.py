@@ -56,7 +56,8 @@ def _environment(department="CS"):
     member = _role(cfg["member_role_id"], department, position=5)
     bot_role = _role(999, "Bot", position=100)
     anchor = _role(cfg["role_anchor_id"], "Team anchor", position=50)
-    roles.extend((default_role, lead, member, bot_role, anchor))
+    manager = _role(1576329694062845952, "LoL Teammanager", position=20)
+    roles.extend((default_role, lead, member, bot_role, anchor, manager))
     category = Mock(spec=discord.CategoryChannel)
     category.id, category.name = cfg["category_id"], f"{department} Teams"
     category.permissions_for.return_value = NS(manage_channels=True)
@@ -119,7 +120,7 @@ def _environment(department="CS"):
 
     return NS(
         bot=bot, guild=guild, roles=roles, channels=channels, category=category,
-        lead=lead, member=member, anchor=anchor, shared=shared, interaction=interaction,
+        lead=lead, member=member, anchor=anchor, manager=manager, shared=shared, interaction=interaction,
     )
 
 
@@ -269,6 +270,18 @@ def test_new_role_is_placed_below_anchor_and_granted_shared_access(tmp_path, mon
         role = env.roles[-1]
         assert env.anchor.position == anchor_position_before_creation + 1
         assert env.guild.edit_role_positions.call_args.kwargs["positions"] == {role: env.anchor.position - 1}
+        text_overwrites = env.guild.create_text_channel.call_args.kwargs["overwrites"]
+        voice_overwrites = env.guild.create_voice_channel.call_args.kwargs["overwrites"]
+        if department == "LoL":
+            assert text_overwrites[env.manager].view_channel is True
+            assert text_overwrites[env.manager].send_messages is True
+            assert text_overwrites[env.manager].read_message_history is True
+            assert voice_overwrites[env.manager].view_channel is True
+            assert voice_overwrites[env.manager].connect is True
+            assert voice_overwrites[env.manager].speak is True
+        else:
+            assert env.manager not in text_overwrites
+            assert env.manager not in voice_overwrites
         for shared in env.shared:
             shared.set_permissions.assert_awaited_once()
             assert shared.set_permissions.call_args.args == (role,)
@@ -291,11 +304,13 @@ def test_new_role_is_placed_below_anchor_and_granted_shared_access(tmp_path, mon
         "high_anchor",
         "missing_shared",
         "shared_permissions",
+        "missing_manager",
+        "manager_only",
     ],
 )
 def test_creation_rejects_invalid_context(tmp_path, monkeypatch, problem):
     monkeypatch.setattr(teams, "TEAMS_FILE", tmp_path / "teams.json")
-    env = _environment()
+    env = _environment("LoL")
     if problem == "category_permissions":
         env.category.permissions_for.return_value = NS(manage_channels=False)
     elif problem == "missing_anchor":
@@ -306,10 +321,14 @@ def test_creation_rejects_invalid_context(tmp_path, monkeypatch, problem):
         env.shared.pop()
     elif problem == "shared_permissions":
         env.shared[0].permissions_for.return_value.manage_roles = False
+    elif problem == "missing_manager":
+        env.roles.remove(env.manager)
 
     async def run():
         cog = TeamCog(env.bot)
         interaction = env.interaction(authorized=problem != "unauthorized")
+        if problem == "manager_only":
+            interaction.user.roles = [env.manager]
         await cog.create.callback(cog, interaction, "Fire", None)
         assert interaction.followup.send.call_args.args[0].startswith("❌")
         env.guild.create_role.assert_not_awaited()

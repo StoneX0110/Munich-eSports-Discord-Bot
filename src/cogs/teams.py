@@ -113,6 +113,13 @@ class TeamCog(commands.Cog):
         bot_position = max(role.position for role in roles if role.id in bot_role_ids)
         if anchor is None or not 0 < anchor.position < bot_position:
             raise TeamError("Die Ankerrolle fehlt oder liegt nicht unter der höchsten Botrolle.")
+        roles_by_id = {role.id: role for role in roles}
+        access_roles = []
+        for role_id in config.get("channel_access_role_ids", []):
+            role = roles_by_id.get(role_id)
+            if role is None:
+                raise TeamError(f"Zusätzliche Kanalzugriffsrolle {role_id} fehlt auf Discord.")
+            access_roles.append(role)
         by_id = {channel.id: channel for channel in channels}
         shared = []
         for channel_id in config["shared_channel_ids"]:
@@ -122,7 +129,7 @@ class TeamCog(commands.Cog):
             if not channel.permissions_for(guild.me).manage_roles:
                 raise TeamError(f"Dem Bot fehlt Berechtigungen verwalten im Kanal {channel.name}.")
             shared.append(channel)
-        return anchor, shared
+        return anchor, shared, access_roles
 
     def _resolve_team(self, data, department, name, roles, channels, category):
         """Find a stored team or match an existing team without modifying it."""
@@ -167,6 +174,7 @@ class TeamCog(commands.Cog):
         protected = {guild.id}
         for config in TEAM_DEPARTMENTS.values():
             protected.update((config["lead_role_id"], config["member_role_id"], config["role_anchor_id"]))
+            protected.update(config.get("channel_access_role_ids", []))
         if role and (role.id in protected or role.managed or role.permissions.value
                      or role.position >= guild.me.top_role.position):
             raise TeamError("Die Teamrolle hat Rechte, ist geschützt oder steht oberhalb der Botrolle.")
@@ -229,7 +237,7 @@ class TeamCog(commands.Cog):
         save_teams(data)
         # Creating a bottom role shifts the anchor's position. Fetch it again;
         # use the bulk endpoint directly so placement doesn't depend on cache events.
-        anchor, _ = self._creation_resources(guild, department, await guild.fetch_roles(), shared)
+        anchor, _, access_roles = self._creation_resources(guild, department, await guild.fetch_roles(), shared)
         await guild.edit_role_positions(positions={role: anchor.position - 1}, reason=reason)
         for channel in shared:
             overwrite = channel.overwrites_for(role)
@@ -241,6 +249,10 @@ class TeamCog(commands.Cog):
             role: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
             guild.me: discord.PermissionOverwrite(view_channel=True, manage_channels=True),
         }
+        for access_role in access_roles:
+            text_overwrites[access_role] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True
+            )
         if department == "VAL":
             separator_overwrites = {
                 guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -270,6 +282,8 @@ class TeamCog(commands.Cog):
             member: discord.PermissionOverwrite(view_channel=True, connect=False),
             guild.me: discord.PermissionOverwrite(view_channel=True, manage_channels=True, connect=True),
         }
+        for access_role in access_roles:
+            voice_overwrites[access_role] = discord.PermissionOverwrite(view_channel=True, connect=True, speak=True)
         channel = await guild.create_voice_channel(
             name, category=category, overwrites=voice_overwrites, reason=reason
         )
@@ -300,7 +314,7 @@ class TeamCog(commands.Cog):
                 reason = f"/team {audit_action}: {interaction.user.id}, {department}, {name}"
                 if action == "create":
                     self._check_collisions(data, department, name, roles, channels, category)
-                    _, shared = self._creation_resources(guild, department, roles, channels)
+                    _, shared, _ = self._creation_resources(guild, department, roles, channels)
                     record = await self._create_team(
                         data, department, name, guild, category, lead, member, shared, reason
                     )

@@ -74,6 +74,7 @@ TEAM_DEPARTMENTS = {
     },
     "LoL": {
         "lead_role_id": DEPARTMENT_ROLE_IDS["League Of Legends"],
+        "channel_access_role_ids": [1576329694062845952],  # LoL Teammanager
         "member_role_id": 615556231595163671,
         "category_id": 745719870540218380,
         "role_anchor_id": 782001965239762974,

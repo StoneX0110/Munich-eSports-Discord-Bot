@@ -32,6 +32,7 @@ Darüber wird ein Trenner wie `━━━━fire━━━━` angelegt.
 
 - Textkanäle: sichtbar für Teamrolle und zuständige Leitungsrolle.
 - Sprachkanal: Teamrolle und Leitung dürfen sehen und beitreten. Die Abteilungsrolle darf den Kanal sehen, aber nicht beitreten.
+- Bei neu erstellten LoL-Teams kann zusätzlich die Rolle „LoL Teammanager“ in den Textkanälen lesen und schreiben sowie dem Sprachkanal beitreten und sprechen.
 - Andere Mitglieder können die Kanäle nicht sehen.
 
 ## Bestehende Teams
